@@ -17,6 +17,11 @@ on:
     - cron: '0 4 * * 1'
   workflow_dispatch:
 
+# A newer run on the same ref cancels the older one, so an old commit never overwrites `latest`.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   # Use docker.io for Docker Hub if empty
   REGISTRY: ghcr.io
