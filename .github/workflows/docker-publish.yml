@@ -97,8 +97,9 @@ jobs:
         id: exists
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          if docker buildx imagetools inspect "${REGISTRY}/${IMAGE_NAME,,}:${GITHUB_REF_NAME}" > /dev/null 2>&1; then
+          if digest=$(docker buildx imagetools inspect "${REGISTRY}/${IMAGE_NAME,,}:${GITHUB_REF_NAME}" --format '{{json .Manifest.Digest}}' 2> /dev/null); then
             echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "digest=${digest//\"/}" >> "$GITHUB_OUTPUT"
           fi
 
       # Extract metadata (tags, labels) for Docker
@@ -206,12 +207,13 @@ jobs:
       # transparency data even for private images, pass --force to cosign below.
       # https://github.com/sigstore/cosign
       - name: Sign the published Docker image
-        if: ${{ github.event_name != 'pull_request' && env.PATCH_RUN != 'true' && steps.exists.outputs.exists != 'true' }}
+        # An existing version image is signed again, in case the run that pushed it failed before signing.
+        if: ${{ github.event_name != 'pull_request' && env.PATCH_RUN != 'true' }}
         env:
           COSIGN_EXPERIMENTAL: "true"
         # This step uses the identity token to provision an ephemeral certificate
         # against the sigstore community Fulcio instance.
-        run: echo "${{ steps.meta.outputs.tags }}" | xargs -I {} cosign sign --yes {}@${{ steps.build-and-push.outputs.digest }}
+        run: echo "${{ steps.meta.outputs.tags }}" | xargs -I {} cosign sign --yes {}@${{ steps.build-and-push.outputs.digest || steps.exists.outputs.digest }}
 
   # Points latest, vX and vX.Y at the newest published version images. Runs one at a time and reads
   # the tags afresh, so an older release finishing late can never move them back.
