@@ -29,6 +29,12 @@ This is the sample command to use.
 docker run -p 1812:1812/udp -p 1813:1813/udp -e AzureAdDomain='example.com' -e AzureAdClientId='$client_id' -e AzureAdSecret='$secret' -e NASName=$clientNAme -e NASNetwork=172.28.0.4/32 -e NASSecret=$nasSecret ghcr.io/arklab/freeradius-azuread:latest
 ```
 
+# Updates
+
+`latest` is the newest build of `master`. It is rebuilt every week with the latest Alpine security fixes, and Renovate keeps the Alpine base image up to date.
+A running container does not pull a new image by itself: restart it (for example the Azure Container Instance) to get the update.
+Release tags such as `v1.1.2` are not rebuilt.
+
 # Security caveat
 
 For this to work the NAS should use PAP authentication, meaning the clear-text password is received by the RADIUS server.
