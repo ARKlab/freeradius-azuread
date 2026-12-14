@@ -135,12 +135,20 @@ jobs:
 
       # No layer cache: a cached `apk upgrade` layer would ship stale packages.
       - name: Build image for tests
+        if: steps.exists.outputs.exists != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
           platforms: linux/amd64
           tags: freeradius-azuread:test
+
+      # A re-run tests the published image it signs, not a rebuild with newer packages.
+      - name: Pull the published image for tests
+        if: steps.exists.outputs.exists == 'true'
+        run: |
+          docker pull --platform linux/amd64 "${REGISTRY}/${IMAGE_NAME,,}@${{ steps.exists.outputs.digest }}"
+          docker tag "${REGISTRY}/${IMAGE_NAME,,}@${{ steps.exists.outputs.digest }}" freeradius-azuread:test
 
       - name: Check FreeRADIUS configuration
         run: >
