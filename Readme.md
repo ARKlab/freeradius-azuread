@@ -32,8 +32,9 @@ docker run -p 1812:1812/udp -p 1813:1813/udp -e AzureAdDomain='example.com' -e A
 # Updates
 
 `latest` is the newest build of `master`. It is rebuilt every week with the latest Alpine security fixes, and Renovate keeps the Alpine base image up to date.
-A running container does not pull a new image by itself: restart it (for example the Azure Container Instance) to get the update.
+A running container does not pull a new image by itself. Restart the Azure Container Instance, or `docker pull` the image and create a new container, to get the update.
 Release tags such as `v1.1.2` are not rebuilt.
+GitHub turns off the weekly rebuild after 60 days without commits: if that happens, turn the `Docker` workflow on again in the Actions tab.
 
 # Security caveat
 

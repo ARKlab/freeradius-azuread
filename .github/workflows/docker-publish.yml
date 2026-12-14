@@ -104,6 +104,8 @@ jobs:
       # Fails PRs on fixable HIGH/CRITICAL vulnerabilities; other runs only report.
       - name: Scan image for vulnerabilities
         id: scan
+        # A scanner outage must not stop the weekly security rebuild.
+        continue-on-error: ${{ github.event_name != 'pull_request' }}
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: freeradius-azuread:test
@@ -112,7 +114,8 @@ jobs:
           fail-build: ${{ github.event_name == 'pull_request' }}
 
       - name: Upload scan results
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.scan.outputs.sarif != ''
+        continue-on-error: true
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ steps.scan.outputs.sarif }}

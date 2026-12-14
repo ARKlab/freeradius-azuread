@@ -14,4 +14,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Security
 
 - The image is rebuilt every week so Alpine package security fixes reach `latest`.
-- Every build is scanned for vulnerabilities; results appear in the repository Security tab.
+- Images are scanned for vulnerabilities: pull requests fail on fixable high or critical issues, and published builds report to the repository Security tab.
