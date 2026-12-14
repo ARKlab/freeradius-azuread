@@ -249,8 +249,9 @@ jobs:
           IFS=. read -r major minor _ <<< "$GITHUB_REF_NAME"
           for floating in latest "$major" "$major.$minor"; do
             prefix="$floating."; [ "$floating" = latest ] && prefix=v
-            # A newer release still building is promoted by its own run; the other aliases still move.
-            docker buildx imagetools create --tag "$image:$floating" "$image:$(newest "$prefix")" || echo "::warning::$floating not moved"
+            # A newer release owns this alias and moves it after its own build and signing.
+            [ "$(newest "$prefix")" = "$GITHUB_REF_NAME" ] || continue
+            docker buildx imagetools create --tag "$image:$floating" "$image:$GITHUB_REF_NAME"
           done
 
   # The app key lives in the `release` environment, which only master may use.
