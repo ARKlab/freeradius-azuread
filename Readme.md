@@ -47,7 +47,7 @@ GitHub turns off the weekly rebuild after 60 days without commits: if that happe
 2. Create a GitHub release on `master` with a new tag `vX.Y.0` (or `vX.0.0`). The tag publishes the image.
 
 A release is built with the workflow of its own commit, also for its weekly patches. Workflow changes on `master` reach the patches only with the next minor release.
-If a release build fails, re-run it: the weekly patch run compares against the published image of the newest tag and fails while that image is missing.
+Any failed job can be re-run from the Actions tab: a release build re-run signs the image it already pushed, and a patch release that was already created is skipped. The weekly patch run compares against the published image of the newest tag and fails while that image is missing.
 
 The weekly patch releases need a GitHub App, installed only on this repository with Contents read and write, that may create `v*.*.*` tags (bypass on the "Semver Tags" ruleset only). Its client ID goes in the `RELEASE_APP_CLIENT_ID` variable and its private key in the `RELEASE_APP_PRIVATE_KEY` secret of the `release` environment, which is limited to the `master` branch.
 

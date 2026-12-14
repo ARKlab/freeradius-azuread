@@ -92,17 +92,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # A version image never changes: a re-run of a release build does not push it again.
+      # A version image never changes: a re-run of a release build only signs the image it already pushed.
       - name: Check if the version image exists
         id: exists
         if: startsWith(github.ref, 'refs/tags/')
         run: |
+          image="${REGISTRY}/${IMAGE_NAME,,}:${GITHUB_REF_NAME}"
           # Only a confirmed "not found" allows a push; any other registry error stops the run.
-          if out=$(docker buildx imagetools inspect "${REGISTRY}/${IMAGE_NAME,,}:${GITHUB_REF_NAME}" 2>&1); then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          elif ! grep -qi 'not found' <<< "$out"; then
-            echo "$out"; exit 1
+          if ! out=$(docker buildx imagetools inspect "$image" --format '{{json .}}' 2>&1); then
+            grep -qi 'not found' <<< "$out" || { echo "$out"; exit 1; }
+            exit 0
           fi
+          revision=$(jq -r '.image["linux/amd64"].config.Labels["org.opencontainers.image.revision"]' <<< "$out")
+          if [ "$revision" != "$GITHUB_SHA" ]; then
+            echo "::error::$image was built from $revision, not from $GITHUB_SHA"; exit 1
+          fi
+          echo "exists=true" >> "$GITHUB_OUTPUT"
+          echo "digest=$(jq -r '.manifest.digest' <<< "$out")" >> "$GITHUB_OUTPUT"
 
       # Extract metadata (tags, labels) for Docker
       # https://github.com/docker/metadata-action
@@ -209,12 +215,12 @@ jobs:
       # transparency data even for private images, pass --force to cosign below.
       # https://github.com/sigstore/cosign
       - name: Sign the published Docker image
-        if: ${{ github.event_name != 'pull_request' && env.PATCH_RUN != 'true' && steps.exists.outputs.exists != 'true' }}
+        if: ${{ github.event_name != 'pull_request' && env.PATCH_RUN != 'true' }}
         env:
           COSIGN_EXPERIMENTAL: "true"
         # This step uses the identity token to provision an ephemeral certificate
         # against the sigstore community Fulcio instance.
-        run: echo "${{ steps.meta.outputs.tags }}" | xargs -I {} cosign sign --yes {}@${{ steps.build-and-push.outputs.digest }}
+        run: echo "${{ steps.meta.outputs.tags }}" | xargs -I {} cosign sign --yes {}@${{ steps.build-and-push.outputs.digest || steps.exists.outputs.digest }}
 
   # Points latest, vX and vX.Y at the newest published version images. Runs one at a time and reads
   # the tags afresh, so an older release finishing late can never move them back.
@@ -282,5 +288,7 @@ jobs:
           NEXT: ${{ needs.build.outputs.next }}
           NOTES: ${{ needs.build.outputs.notes }}
         run: |
+          # A re-run after the release was created has nothing left to do.
+          if gh release view "$NEXT" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then exit 0; fi
           sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
           gh release create "$NEXT" --repo "$GITHUB_REPOSITORY" --target "$sha" --title "$NEXT" --notes "$NOTES"
