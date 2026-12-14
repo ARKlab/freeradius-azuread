@@ -92,23 +92,32 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # A version image never changes: a re-run of a release build only signs the image it already pushed.
+      # A version image never changes: a re-run of a release build only signs the image this run
+      # pushed in an earlier attempt, as recorded in the run's own artifact.
       - name: Check if the version image exists
         id: exists
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          image="${REGISTRY}/${IMAGE_NAME,,}:${GITHUB_REF_NAME}"
           # Only a confirmed "not found" allows a push; any other registry error stops the run.
-          if ! out=$(docker buildx imagetools inspect "$image" --format '{{json .}}' 2>&1); then
-            grep -qi 'not found' <<< "$out" || { echo "$out"; exit 1; }
+          if ! out=$(docker buildx imagetools inspect "${REGISTRY}/${IMAGE_NAME,,}:${GITHUB_REF_NAME}" --format '{{json .Manifest}}' 2> inspect.err); then
+            grep -qi 'not found' inspect.err || { cat inspect.err; exit 1; }
             exit 0
           fi
-          revision=$(jq -r '.image["linux/amd64"].config.Labels["org.opencontainers.image.revision"]' <<< "$out")
-          if [ "$revision" != "$GITHUB_SHA" ]; then
-            echo "::error::$image was built from $revision, not from $GITHUB_SHA"; exit 1
-          fi
           echo "exists=true" >> "$GITHUB_OUTPUT"
-          echo "digest=$(jq -r '.manifest.digest' <<< "$out")" >> "$GITHUB_OUTPUT"
+          echo "digest=$(jq -r .digest <<< "$out")" >> "$GITHUB_OUTPUT"
+
+      - name: Download the digest this run pushed
+        if: steps.exists.outputs.exists == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: version-digest
+
+      - name: Check the version image is the one this run pushed
+        if: steps.exists.outputs.exists == 'true'
+        env:
+          DIGEST: ${{ steps.exists.outputs.digest }}
+        run: |
+          [ "$(cat digest)" = "$DIGEST" ] || { echo "::error::$GITHUB_REF_NAME points to $DIGEST, not to the image this run pushed"; exit 1; }
 
       # Extract metadata (tags, labels) for Docker
       # https://github.com/docker/metadata-action
@@ -208,6 +217,18 @@ jobs:
           provenance: false # see https://github.com/n8n-io/n8n/issues/5394
           platforms: linux/amd64,linux/aarch64
 
+
+      # Records the pushed digest so that a re-run of this run can sign it.
+      - name: Save the pushed digest
+        if: startsWith(github.ref, 'refs/tags/') && steps.build-and-push.outputs.digest != ''
+        run: echo "${{ steps.build-and-push.outputs.digest }}" > digest
+
+      - name: Upload the pushed digest
+        if: startsWith(github.ref, 'refs/tags/') && steps.build-and-push.outputs.digest != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-digest
+          path: digest
 
       # Sign the resulting Docker image digest except on PRs.
       # This will only write to the public Rekor transparency log when the Docker
