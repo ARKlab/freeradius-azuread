@@ -97,8 +97,11 @@ jobs:
         id: exists
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          if docker buildx imagetools inspect "${REGISTRY}/${IMAGE_NAME,,}:${GITHUB_REF_NAME}" > /dev/null 2>&1; then
+          # Only a confirmed "not found" allows a push; any other registry error stops the run.
+          if out=$(docker buildx imagetools inspect "${REGISTRY}/${IMAGE_NAME,,}:${GITHUB_REF_NAME}" 2>&1); then
             echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif ! grep -qi 'not found' <<< "$out"; then
+            echo "$out"; exit 1
           fi
 
       # Extract metadata (tags, labels) for Docker
@@ -246,7 +249,8 @@ jobs:
           IFS=. read -r major minor _ <<< "$GITHUB_REF_NAME"
           for floating in latest "$major" "$major.$minor"; do
             prefix="$floating."; [ "$floating" = latest ] && prefix=v
-            docker buildx imagetools create --tag "$image:$floating" "$image:$(newest "$prefix")"
+            # A newer release still building is promoted by its own run; the other aliases still move.
+            docker buildx imagetools create --tag "$image:$floating" "$image:$(newest "$prefix")" || echo "::warning::$floating not moved"
           done
 
   # The app key lives in the `release` environment, which only master may use.
