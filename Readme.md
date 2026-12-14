@@ -31,10 +31,22 @@ docker run -p 1812:1812/udp -p 1813:1813/udp -e AzureAdDomain='example.com' -e A
 
 # Updates
 
-`latest` is the newest build of `master`. It is rebuilt every week with the latest Alpine security fixes, and Renovate keeps the Alpine base image up to date.
+| Tag | Content |
+|--|--|
+| `latest`, `v1`, `v1.2` | Newest release (of that major or minor line). |
+| `v1.2.0` | One release. It never changes. |
+| `master` | Newest build of `master`, not released. |
+
+Every week the newest release is rebuilt. If Alpine packages changed, a patch release (for example `v1.2.1`) is published automatically, with the package changes in its [release notes](https://github.com/ARKlab/freeradius-azuread/releases), and `latest`, `v1` and `v1.2` move to it.
 A running container does not pull a new image by itself. Restart the Azure Container Instance, or `docker pull` the image and create a new container, to get the update.
-Release tags such as `v1.1.2` are not rebuilt.
 GitHub turns off the weekly rebuild after 60 days without commits: if that happens, turn the `Docker` workflow on again in the Actions tab.
+
+## Releasing (maintainers)
+
+1. In a pull request, move the `[Unreleased]` entries of `CHANGELOG.md` to a new version heading, and merge it.
+2. Create a GitHub release on `master` with a new tag `vX.Y.0` (or `vX.0.0`). The tag publishes the image.
+
+The weekly patch releases need a GitHub App that can create `v*.*.*` tags: its client ID in the `RELEASE_APP_CLIENT_ID` variable and its private key in the `RELEASE_APP_PRIVATE_KEY` secret.
 
 # Security caveat
 

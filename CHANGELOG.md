@@ -9,9 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - The image is based on Alpine 3.25 instead of an unversioned `alpine:latest`, and Renovate now proposes base image updates.
-- The `latest` tag now follows the newest `master` build. Before, it moved only on releases and still pointed to v1.1.2 (Alpine 3.20, end of life).
+- Each release also publishes floating tags for its major and minor version (for example `v1` and `v1.2`) next to `latest`. Builds of `master` are published only as `master`.
 
 ### Security
 
-- The image is rebuilt every week so Alpine package security fixes reach `latest`.
+- The newest release is rebuilt every week. When Alpine packages changed, a patch release is published automatically and listed on the GitHub releases page, not in this file.
 - Images are scanned for vulnerabilities: pull requests fail on fixable high or critical issues, and published builds report to the repository Security tab.
