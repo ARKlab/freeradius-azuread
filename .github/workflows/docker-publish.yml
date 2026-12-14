@@ -97,7 +97,7 @@ jobs:
           -e AzureAdClientId=00000000-0000-0000-0000-000000000000
           -e AzureAdSecret=placeholder
           -e NASName=test
-          -e NASNetwork=127.0.0.1/32
+          -e NASNetwork=192.0.2.0/24
           -e NASSecret=placeholder
           freeradius-azuread:test radiusd -XC
 
