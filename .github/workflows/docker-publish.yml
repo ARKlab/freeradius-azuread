@@ -108,22 +108,26 @@ jobs:
 
       # Fails PRs on fixable HIGH/CRITICAL vulnerabilities; other runs only report.
       - name: Scan image for vulnerabilities
-        id: scan
         # A scanner outage must not stop the weekly security rebuild.
         continue-on-error: ${{ github.event_name != 'pull_request' }}
-        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image: freeradius-azuread:test
-          only-fixed: true
-          severity-cutoff: high
-          fail-build: ${{ github.event_name == 'pull_request' }}
+          image-ref: freeradius-azuread:test
+          version: v0.77.0
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+          format: sarif
+          output: trivy.sarif
+          # Without this the severity filter is dropped and every finding fails the step.
+          limit-severities-for-sarif: true
 
       - name: Upload scan results
-        if: github.event_name != 'pull_request' && steps.scan.outputs.sarif != ''
+        if: github.event_name != 'pull_request' && hashFiles('trivy.sarif') != ''
         continue-on-error: true
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
-          sarif_file: ${{ steps.scan.outputs.sarif }}
+          sarif_file: trivy.sarif
 
       # Build and push Docker image with Buildx (don't push on PR)
       # https://github.com/docker/build-push-action
