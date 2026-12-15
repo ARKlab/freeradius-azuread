@@ -29,6 +29,8 @@ This is the sample command to use.
 docker run -p 1812:1812/udp -p 1813:1813/udp -e AzureAdDomain='example.com' -e AzureAdClientId='$client_id' -e AzureAdSecret='$secret' -e NASName=$clientNAme -e NASNetwork=172.28.0.4/32 -e NASSecret=$nasSecret ghcr.io/arklab/freeradius-azuread:latest
 ```
 
+The NAS must send the Message-Authenticator attribute in every Access-Request; since v1.3.0 (FreeRADIUS 3.2) requests without it are dropped with no reply, as protection against BlastRADIUS (CVE-2024-3596). In pfSense, leave **Disable Message Authenticator** unchecked in the RADIUS authentication server settings.
+
 # Updates
 
 | Tag | Content |
