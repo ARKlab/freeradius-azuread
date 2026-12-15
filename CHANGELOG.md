@@ -6,10 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Added
-
-- Azure US Government and Azure China tenants are supported (updated freeradius-oauth2-perl).
-
 ### Fixed
 
 - User names are matched without regard to case, so `User@Example.com` and `user@example.com` log in the same way (updated freeradius-oauth2-perl).
