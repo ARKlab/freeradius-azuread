@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- FreeRADIUS is upgraded from 3.0.27 to 3.2.11, which includes upstream EAP and security fixes. The image is now based on the official FreeRADIUS image (Alpine 3.24), and Renovate proposes its updates.
+
 ### Fixed
 
 - User names are matched without regard to case, so `User@Example.com` and `user@example.com` log in the same way (updated freeradius-oauth2-perl).

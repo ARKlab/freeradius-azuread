@@ -37,7 +37,7 @@ docker run -p 1812:1812/udp -p 1813:1813/udp -e AzureAdDomain='example.com' -e A
 | `v1.2.0` | One release. It never changes. |
 | `master` | Newest build of `master`, not released. |
 
-Every week the newest release is rebuilt. If Alpine packages changed, a patch release (for example `v1.2.1`) is published automatically, with the package changes in its [release notes](https://github.com/ARKlab/freeradius-azuread/releases), and `latest`, `v1` and `v1.2` move to it. Only the newest release line gets these patches.
+Every week the newest release is rebuilt. If Alpine packages changed, a patch release (for example `v1.2.1`) is published automatically, with the package changes in its [release notes](https://github.com/ARKlab/freeradius-azuread/releases), and `latest`, `v1` and `v1.2` move to it. Only the newest release line gets these patches. FreeRADIUS itself comes from the official FreeRADIUS image, not from Alpine packages: its updates arrive as Renovate pull requests and ship with the next release.
 A running container does not pull a new image by itself. Restart the Azure Container Instance, or `docker pull` the image and create a new container, to get the update.
 GitHub turns off the weekly rebuild after 60 days without commits: if that happens, turn the `Docker` workflow on again in the Actions tab.
 
