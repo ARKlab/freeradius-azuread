@@ -6,15 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Added
-
-- The Readme notes that NAS devices must send Message-Authenticator since v1.3.0; requests without it time out (for pfSense, leave "Disable Message Authenticator" unchecked).
-
 ## [1.3.0] - 2026-12-15
 
 ### Changed
 
 - FreeRADIUS is upgraded from 3.0.27 to 3.2.11, which includes upstream EAP and security fixes. The image is now based on the official FreeRADIUS image (Alpine 3.24), and Renovate proposes its updates.
+- Note (added after release): FreeRADIUS 3.2 drops Access-Requests that have no Message-Authenticator, so the NAS times out. In pfSense, leave "Disable Message Authenticator" unchecked.
 
 ### Fixed
 
