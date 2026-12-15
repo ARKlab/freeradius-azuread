@@ -6,9 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- Logins from NAS devices that send no Message-Authenticator, such as pfSense, time out no more. FreeRADIUS 3.2 dropped their requests by default; the image now answers them as 3.0 did.
+- The Readme notes that NAS devices must send Message-Authenticator since v1.3.0; requests without it time out (for pfSense, leave "Disable Message Authenticator" unchecked).
 
 ## [1.3.0] - 2026-12-15
 
