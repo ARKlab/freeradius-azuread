@@ -20,7 +20,12 @@ COPY inner-tunnel default /etc/raddb/sites-available/
 
 RUN printf '\n$INCLUDE /opt/freeradius-oauth2-perl/dictionary\n' >> /etc/raddb/dictionary && \
    ln -s /opt/freeradius-oauth2-perl/module /etc/raddb/mods-enabled/oauth2 && \
-   ln -s /opt/freeradius-oauth2-perl/policy /etc/raddb/policy.d/oauth2
+   ln -s /opt/freeradius-oauth2-perl/policy /etc/raddb/policy.d/oauth2 && \
+   addgroup -S radius && adduser -S -G radius -H -h /opt/var radius && \
+   sed -i -E 's/^#\s*(user|group) = radius/\t\1 = radius/' /etc/raddb/radiusd.conf && \
+   grep -qE '^\s*user = radius' /etc/raddb/radiusd.conf && \
+   chown -R root:radius /opt/etc/raddb && chmod -R g+rX /opt/etc/raddb && \
+   mkdir -p /opt/var/run/radiusd /opt/var/log/radius && chown -R radius:radius /opt/var/run/radiusd /opt/var/log/radius
 
 EXPOSE 1812/udp 1813/udp
 ENTRYPOINT ["/docker-entrypoint.sh"]
