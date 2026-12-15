@@ -173,7 +173,7 @@ jobs:
             docker exec rad sh -c 'echo "User-Name=nobody@microsoft.com,User-Password=x" | radclient -t 30 -r 1 127.0.0.1 auth testing123' || echo "radclient failed"
             docker exec rad sh -c "id; ps -o user,comm | grep -i radius" || true
             docker exec -u radius rad perl -MLWP::UserAgent -e 'print LWP::UserAgent->new->get(q{https://login.microsoftonline.com/microsoft.com/v2.0/.well-known/openid-configuration})->status_line, "\n"' || true
-            docker logs rad 2>&1 | sed -n '/Ready to process requests/,$p'
+            docker logs rad 2>&1 | tail -n 300
             docker rm -f rad
             echo "::endgroup::"
           done
