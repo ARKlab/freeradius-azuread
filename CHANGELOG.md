@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-15
+
 ### Changed
 
 - The image is based on Alpine 3.25 instead of an unversioned `alpine:latest`, and Renovate now proposes base image updates.
