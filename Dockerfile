@@ -2,7 +2,8 @@
 FROM freeradius/freeradius-server:3.2.11-alpine@sha256:3573f5701d8e47d88016f2e306444f4e0b2860a09720a4f17f4cc068fe85c316
 LABEL maintainer="Andrea Cuneo <andrea.cuneo@ark-energy.eu>" version="1.0.0"
 
-ENV AzureAdDomain=\
+ENV PATH=/opt/sbin:/opt/bin:$PATH \
+    AzureAdDomain=\
     AzureAdClientId=\
     AzureAdSecret=\
     NASName=\
@@ -18,9 +19,11 @@ RUN apk update && apk upgrade && \
 COPY freeradius-oauth2-perl /opt/freeradius-oauth2-perl
 COPY inner-tunnel default /etc/raddb/sites-available/
 
+# EAP stays off as before: the upstream image ships the same build-time test keys to everyone.
 RUN printf '\n$INCLUDE /opt/freeradius-oauth2-perl/dictionary\n' >> /etc/raddb/dictionary && \
    ln -s /opt/freeradius-oauth2-perl/module /etc/raddb/mods-enabled/oauth2 && \
    ln -s /opt/freeradius-oauth2-perl/policy /etc/raddb/policy.d/oauth2 && \
+   rm /etc/raddb/mods-enabled/eap && \
    addgroup -S radius && adduser -S -G radius -H -h /opt/var radius && \
    sed -i -E 's/^#\s*(user|group) = radius/\t\1 = radius/' /etc/raddb/radiusd.conf && \
    grep -qE '^\s*user = radius' /etc/raddb/radiusd.conf && \
