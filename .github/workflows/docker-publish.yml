@@ -176,6 +176,8 @@ jobs:
           output: trivy.sarif
           # Without this the severity filter is dropped and every finding fails the step.
           limit-severities-for-sarif: true
+          # The base image ships public FreeRADIUS test keys there; EAP, their only user, is off.
+          skip-dirs: /opt/etc/raddb/certs
 
       # Patch runs scan a release on master's ref, so only the builds that publish upload results.
       - name: Upload scan results
