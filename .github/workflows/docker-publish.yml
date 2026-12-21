@@ -311,6 +311,8 @@ jobs:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
+          # The tag points at the release commit, whose workflow files differ from master, so GitHub asks for this too.
+          permission-workflows: write
 
       # The new tag starts this workflow again, which builds, checks and publishes the patch.
       - name: Create patch release
