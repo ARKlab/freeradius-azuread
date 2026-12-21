@@ -281,7 +281,9 @@ jobs:
           DIGEST: ${{ steps.patch-push.outputs.digest }}
         run: |
           # A version tag never changes, also if a deleted patch left a gap in the numbers.
-          if docker buildx imagetools inspect "$IMAGE:$NEXT" > /dev/null 2>&1; then echo "::error::$NEXT already exists"; exit 1; fi
+          if docker buildx imagetools inspect "$IMAGE:$NEXT" > /dev/null 2> inspect.err || ! grep -qi 'not found' inspect.err; then
+            cat inspect.err; echo "::error::$NEXT already exists or the registry could not confirm it is free"; exit 1
+          fi
           docker buildx imagetools create --tag "$IMAGE:$NEXT" "$IMAGE@$DIGEST"
 
   # Points latest, vX and vX.Y at the newest published version images. Runs one at a time and reads
