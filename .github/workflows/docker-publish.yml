@@ -279,7 +279,10 @@ jobs:
           IMAGE: ${{ steps.changes.outputs.image }}
           NEXT: ${{ steps.changes.outputs.next }}
           DIGEST: ${{ steps.patch-push.outputs.digest }}
-        run: docker buildx imagetools create --tag "$IMAGE:$NEXT" "$IMAGE@$DIGEST"
+        run: |
+          # A version tag never changes, also if a deleted patch left a gap in the numbers.
+          if docker buildx imagetools inspect "$IMAGE:$NEXT" > /dev/null 2>&1; then echo "::error::$NEXT already exists"; exit 1; fi
+          docker buildx imagetools create --tag "$IMAGE:$NEXT" "$IMAGE@$DIGEST"
 
   # Points latest, vX and vX.Y at the newest published version images. Runs one at a time and reads
   # the tags afresh, so an older release finishing late can never move them back.
