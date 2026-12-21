@@ -63,7 +63,9 @@ jobs:
         id: release
         if: env.PATCH_RUN == 'true'
         run: |
-          tag=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          # A run from another branch would publish that branch's workflow as a patch.
+          [ "$GITHUB_REF" = refs/heads/master ] || { echo "::error::Run the weekly rebuild on master"; exit 1; }
+          tag=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.0$' | sort -V | tail -n1)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           git checkout --quiet "$tag"
           git submodule update --init --recursive
@@ -188,7 +190,7 @@ jobs:
           IFS=. read -r major minor _ <<< "$TAG"
           n=0; while exists "$image:$major.$minor.$((n + 1))"; do n=$((n + 1)); done
           current="$major.$minor.$n"
-          echo "current=$current" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "next=$major.$minor.$((n + 1))" >> "$GITHUB_OUTPUT"
           docker run --rm --entrypoint apk "$image:$current" list --installed | sort > released.txt
           docker run --rm --entrypoint apk freeradius-azuread:test list --installed | sort > rebuilt.txt
@@ -221,7 +223,7 @@ jobs:
       # https://github.com/docker/build-push-action
       - name: Build and push Docker image
         id: build-and-push
-        if: (env.PATCH_RUN != 'true' || steps.changes.outputs.changed == 'true') && steps.exists.outputs.exists != 'true'
+        if: env.PATCH_RUN != 'true' && steps.exists.outputs.exists != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -230,6 +232,19 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           provenance: false # see https://github.com/n8n-io/n8n/issues/5394
           platforms: linux/amd64,linux/aarch64
+
+      # The patch is pushed without a tag and tagged only once signed: a failed run leaves no
+      # unsigned patch tag behind, and a re-run simply builds again.
+      - name: Build and push the patch image by digest
+        id: patch-push
+        if: steps.changes.outputs.changed == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false
+          platforms: linux/amd64,linux/aarch64
+          outputs: type=image,name=${{ steps.changes.outputs.image }},push-by-digest=true,name-canonical=true,push=true
 
 
       # Records the pushed digest so that a re-run of this run can sign it.
@@ -256,19 +271,15 @@ jobs:
           COSIGN_EXPERIMENTAL: "true"
         # This step uses the identity token to provision an ephemeral certificate
         # against the sigstore community Fulcio instance.
-        run: echo "${{ steps.meta.outputs.tags }}" | xargs -I {} cosign sign --yes {}@${{ steps.build-and-push.outputs.digest || steps.exists.outputs.digest }}
+        run: echo "${{ steps.meta.outputs.tags }}" | xargs -I {} cosign sign --yes {}@${{ steps.build-and-push.outputs.digest || steps.exists.outputs.digest || steps.patch-push.outputs.digest }}
 
-      # A run that pushed a patch but failed before signing it is completed by the next run.
-      - name: Sign the newest patch if an earlier run could not
-        if: env.PATCH_RUN == 'true' && steps.changes.outputs.changed == 'false'
+      - name: Tag the signed patch image
+        if: steps.changes.outputs.changed == 'true'
         env:
-          CURRENT: ${{ steps.changes.outputs.current }}
-        run: |
-          image="${REGISTRY}/${IMAGE_NAME,,}"
-          cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/" "$image:$CURRENT" > /dev/null 2>&1 && exit 0
-          digest=$(docker buildx imagetools inspect "$image:$CURRENT" --format '{{json .Manifest}}' | jq -r .digest)
-          cosign sign --yes "$image:$CURRENT@$digest"
+          IMAGE: ${{ steps.changes.outputs.image }}
+          NEXT: ${{ steps.changes.outputs.next }}
+          DIGEST: ${{ steps.patch-push.outputs.digest }}
+        run: docker buildx imagetools create --tag "$IMAGE:$NEXT" "$IMAGE@$DIGEST"
 
   # Points latest, vX and vX.Y at the newest published version images. Runs one at a time and reads
   # the tags afresh, so an older release finishing late can never move them back.
@@ -302,7 +313,7 @@ jobs:
           RELEASE: ${{ needs.build.outputs.release }}
         run: |
           image="${REGISTRY}/${IMAGE_NAME,,}"
-          newest() { git tag --list "$1*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1; }
+          newest() { git tag --list "$1*" | grep -E '^v[0-9]+\.[0-9]+\.0$' | sort -V | tail -n1; }
           exists() { docker buildx imagetools inspect "$1" > /dev/null 2> inspect.err && return 0; grep -qi 'not found' inspect.err && return 1; cat inspect.err; exit 1; }
           IFS=. read -r major minor _ <<< "$RELEASE"
           # The newest image of this release line: vX.Y.0 or its newest weekly patch.

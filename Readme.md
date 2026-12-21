@@ -49,7 +49,7 @@ GitHub turns off the weekly rebuild after 60 days without commits: if that happe
 2. Create a GitHub release on `master` with a new tag `vX.Y.0` (or `vX.0.0`). The tag publishes the image. Other tags fail the build: patch numbers belong to the weekly rebuild.
 
 The weekly run uses the workflow on `master` and the files of the newest release tag. It compares against the newest published image of that release and fails while that image is missing.
-Any failed job can be re-run from the Actions tab: a release build re-run signs the image it already pushed. A weekly run that failed after publishing a patch is completed by the next weekly run, or by starting the workflow by hand.
+Any failed job can be re-run from the Actions tab: a release build re-run signs the image it already pushed. A weekly run tags a patch only after signing it, so a failed weekly run leaves nothing half done: run it again.
 
 # Security caveat
 
