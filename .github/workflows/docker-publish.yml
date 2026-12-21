@@ -12,7 +12,7 @@ on:
     tags: [ 'v*.*.*' ]
   pull_request:
     branches: [ "master" ]
-  # Weekly rebuild of the newest release: if Alpine packages changed, a patch release is tagged.
+  # Weekly rebuild of the newest release: if Alpine packages changed, a patch image vX.Y.N is published.
   schedule:
     - cron: '0 4 * * 1'
   workflow_dispatch:
@@ -27,7 +27,7 @@ env:
   REGISTRY: ghcr.io
   # github.repository as <account>/<repo>
   IMAGE_NAME: ${{ github.repository }}
-  # Scheduled and manual runs check the newest release for a patch; they push no image themselves.
+  # Scheduled and manual runs rebuild the newest release and publish a patch image only if Alpine packages changed.
   PATCH_RUN: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 
 
@@ -36,10 +36,7 @@ jobs:
 
     runs-on: ubuntu-latest
     outputs:
-      tag: ${{ steps.release.outputs.tag }}
-      next: ${{ steps.release.outputs.next }}
-      changed: ${{ steps.changes.outputs.changed }}
-      notes: ${{ steps.changes.outputs.notes }}
+      release: ${{ steps.release.outputs.tag || github.ref_name }}
     permissions:
       contents: read
       packages: write
@@ -56,23 +53,28 @@ jobs:
           submodules: 'recursive'
           fetch-depth: 0
 
+      # Patch numbers belong to the weekly rebuilds, which publish them as image tags only.
+      - name: Accept only vX.Y.0 release tags
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.0$ ]] || { echo "::error::Release tags must be vX.Y.0; patch versions are published by the weekly rebuild"; exit 1; }
+
       - name: Check out the newest release
         id: release
         if: env.PATCH_RUN == 'true'
         run: |
-          tag=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
-          IFS=. read -r major minor patch <<< "${tag#v}"
+          # A run from another branch would publish that branch's workflow as a patch.
+          [ "$GITHUB_REF" = refs/heads/master ] || { echo "::error::Run the weekly rebuild on master"; exit 1; }
+          tag=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.0$' | sort -V | tail -n1)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "next=v$major.$minor.$((patch + 1))" >> "$GITHUB_OUTPUT"
           git checkout --quiet "$tag"
           git submodule update --init --recursive
-          # A patch tag builds with the workflow of its release commit, so that release must have this one.
-          grep -q 'PATCH_RUN' .github/workflows/docker-publish.yml || { echo "::error::$tag predates weekly patch releases: release a new minor version first"; exit 1; }
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # Install the cosign tool except on PR
       # https://github.com/sigstore/cosign-installer
       - name: Install cosign
-        if: github.event_name != 'pull_request' && env.PATCH_RUN != 'true'
+        if: github.event_name != 'pull_request'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       # https://github.com/docker/setup-qemu-action
@@ -118,20 +120,6 @@ jobs:
           DIGEST: ${{ steps.exists.outputs.digest }}
         run: |
           [ "$(cat digest)" = "$DIGEST" ] || { echo "::error::$GITHUB_REF_NAME points to $DIGEST, not to the image this run pushed"; exit 1; }
-
-      # Extract metadata (tags, labels) for Docker
-      # https://github.com/docker/metadata-action
-      # A release tag publishes vX.Y.Z (the promote job moves the floating tags); master builds get only `master`.
-      - name: Extract Docker metadata
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          flavor: latest=false
-          tags: |
-            type=ref,event=branch
-            type=ref,event=pr
-            type=semver,pattern=v{{version}}
 
       # No layer cache: a cached `apk upgrade` layer would ship stale packages.
       - name: Build image for tests
@@ -187,7 +175,8 @@ jobs:
         with:
           sarif_file: trivy.sarif
 
-      - name: Compare packages with the release image
+      # Compares with the newest image of the release line: vX.Y.0 or its newest patch.
+      - name: Compare packages with the newest published image
         id: changes
         if: env.PATCH_RUN == 'true'
         # pipefail: a failed pull must stop the run, not look like a package change.
@@ -195,23 +184,40 @@ jobs:
         env:
           TAG: ${{ steps.release.outputs.tag }}
         run: |
-          released="${REGISTRY}/${IMAGE_NAME,,}:${TAG}"
-          docker run --rm --entrypoint apk "$released" list --installed | sort > released.txt
+          image="${REGISTRY}/${IMAGE_NAME,,}"
+          # Only a confirmed "not found" ends the search; any other registry error stops the run.
+          exists() { docker buildx imagetools inspect "$1" > /dev/null 2> inspect.err && return 0; grep -qi 'not found' inspect.err && return 1; cat inspect.err; exit 1; }
+          IFS=. read -r major minor _ <<< "$TAG"
+          n=0; while exists "$image:$major.$minor.$((n + 1))"; do n=$((n + 1)); done
+          current="$major.$minor.$n"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "next=$major.$minor.$((n + 1))" >> "$GITHUB_OUTPUT"
+          docker run --rm --entrypoint apk "$image:$current" list --installed | sort > released.txt
           docker run --rm --entrypoint apk freeradius-azuread:test list --installed | sort > rebuilt.txt
           if diff -u released.txt rebuilt.txt > packages.diff; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
-            {
-              echo "notes<<EOF_NOTES"
-              echo "Security rebuild of $TAG with updated Alpine packages. No functional change."
-              echo
-              echo '```diff'
-              cat packages.diff
-              echo '```'
-              echo "EOF_NOTES"
-            } >> "$GITHUB_OUTPUT"
+            { echo "### Alpine package changes since $current"; echo '```diff'; cat packages.diff; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # Extract metadata (tags, labels) for Docker
+      # https://github.com/docker/metadata-action
+      # A release tag publishes vX.Y.0 and a weekly patch vX.Y.N (the promote job moves the floating tags); master builds get only `master`.
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          flavor: latest=false
+          tags: |
+            type=ref,event=branch,enable=${{ env.PATCH_RUN != 'true' }}
+            type=ref,event=pr
+            type=semver,pattern=v{{version}}
+            type=raw,value=${{ steps.changes.outputs.next }},enable=${{ env.PATCH_RUN == 'true' }}
+          # A patch is built from the release commit, not from the master commit that ran it.
+          labels: |
+            org.opencontainers.image.revision=${{ steps.release.outputs.sha || github.sha }}
 
       # Build and push Docker image with Buildx (don't push on PR)
       # https://github.com/docker/build-push-action
@@ -226,6 +232,19 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           provenance: false # see https://github.com/n8n-io/n8n/issues/5394
           platforms: linux/amd64,linux/aarch64
+
+      # The patch is pushed without a tag and tagged only once signed: a failed run leaves no
+      # unsigned patch tag behind, and a re-run simply builds again.
+      - name: Build and push the patch image by digest
+        id: patch-push
+        if: steps.changes.outputs.changed == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false
+          platforms: linux/amd64,linux/aarch64
+          outputs: type=image,name=${{ steps.changes.outputs.image }},push-by-digest=true,name-canonical=true,push=true
 
 
       # Records the pushed digest so that a re-run of this run can sign it.
@@ -247,18 +266,32 @@ jobs:
       # transparency data even for private images, pass --force to cosign below.
       # https://github.com/sigstore/cosign
       - name: Sign the published Docker image
-        if: ${{ github.event_name != 'pull_request' && env.PATCH_RUN != 'true' }}
+        if: ${{ github.event_name != 'pull_request' && (env.PATCH_RUN != 'true' || steps.changes.outputs.changed == 'true') }}
         env:
           COSIGN_EXPERIMENTAL: "true"
         # This step uses the identity token to provision an ephemeral certificate
         # against the sigstore community Fulcio instance.
-        run: echo "${{ steps.meta.outputs.tags }}" | xargs -I {} cosign sign --yes {}@${{ steps.build-and-push.outputs.digest || steps.exists.outputs.digest }}
+        run: echo "${{ steps.meta.outputs.tags }}" | xargs -I {} cosign sign --yes {}@${{ steps.build-and-push.outputs.digest || steps.exists.outputs.digest || steps.patch-push.outputs.digest }}
+
+      - name: Tag the signed patch image
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          IMAGE: ${{ steps.changes.outputs.image }}
+          NEXT: ${{ steps.changes.outputs.next }}
+          DIGEST: ${{ steps.patch-push.outputs.digest }}
+        run: |
+          # A version tag never changes. shortcut: the scan stops at the first missing patch number, so never delete patch tags.
+          if docker buildx imagetools inspect "$IMAGE:$NEXT" > /dev/null 2> inspect.err || ! grep -qi 'not found' inspect.err; then
+            cat inspect.err; echo "::error::$NEXT already exists or the registry could not confirm it is free"; exit 1
+          fi
+          docker buildx imagetools create --tag "$IMAGE:$NEXT" "$IMAGE@$DIGEST"
 
   # Points latest, vX and vX.Y at the newest published version images. Runs one at a time and reads
   # the tags afresh, so an older release finishing late can never move them back.
+  # Weekly runs promote even with no new patch, which completes an earlier run that failed here.
   promote:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     concurrency:
       group: ${{ github.workflow }}-promote
@@ -281,46 +314,18 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Move latest, vX and vX.Y
+        env:
+          RELEASE: ${{ needs.build.outputs.release }}
         run: |
           image="${REGISTRY}/${IMAGE_NAME,,}"
-          newest() { git tag --list "$1*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1; }
-          IFS=. read -r major minor _ <<< "$GITHUB_REF_NAME"
+          newest() { git tag --list "$1*" | grep -E '^v[0-9]+\.[0-9]+\.0$' | sort -V | tail -n1; }
+          exists() { docker buildx imagetools inspect "$1" > /dev/null 2> inspect.err && return 0; grep -qi 'not found' inspect.err && return 1; cat inspect.err; exit 1; }
+          IFS=. read -r major minor _ <<< "$RELEASE"
+          # The newest image of this release line: vX.Y.0 or its newest weekly patch.
+          n=0; while exists "$image:$major.$minor.$((n + 1))"; do n=$((n + 1)); done
           for floating in latest "$major" "$major.$minor"; do
             prefix="$floating."; [ "$floating" = latest ] && prefix=v
             # A newer release owns this alias and moves it after its own build and signing.
-            [ "$(newest "$prefix")" = "$GITHUB_REF_NAME" ] || continue
-            docker buildx imagetools create --tag "$image:$floating" "$image:$GITHUB_REF_NAME"
+            [ "$(newest "$prefix")" = "$RELEASE" ] || continue
+            docker buildx imagetools create --tag "$image:$floating" "$image:$major.$minor.$n"
           done
-
-  # The app key lives in the `release` environment, which only master may use.
-  release:
-    needs: build
-    if: needs.build.outputs.changed == 'true' && github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
-    environment: release
-    permissions:
-      contents: read
-
-    steps:
-      # The semver-tag ruleset lets only maintainers and the release app create tags.
-      # A tag made with GITHUB_TOKEN would also not start the build that publishes it.
-      - name: Get release app token
-        id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          permission-contents: write
-
-      # The new tag starts this workflow again, which builds, checks and publishes the patch.
-      - name: Create patch release
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          TAG: ${{ needs.build.outputs.tag }}
-          NEXT: ${{ needs.build.outputs.next }}
-          NOTES: ${{ needs.build.outputs.notes }}
-        run: |
-          # A re-run after the release was created has nothing left to do.
-          if gh release view "$NEXT" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then exit 0; fi
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
-          gh release create "$NEXT" --repo "$GITHUB_REPOSITORY" --target "$sha" --title "$NEXT" --notes "$NOTES"

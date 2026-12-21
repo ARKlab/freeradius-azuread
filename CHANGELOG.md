@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Weekly security rebuilds publish patch images (for example `v1.3.1`) as registry tags only, with no git tag or GitHub release. Their package changes are in the workflow run summary. Manual releases are always `vX.Y.0`.
+
 ## [1.3.0] - 2026-12-15
 
 ### Changed
